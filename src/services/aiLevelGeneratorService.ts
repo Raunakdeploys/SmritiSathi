@@ -1,4 +1,3 @@
-import { GoogleGenAI, Type } from '@google/genai';
 
 export interface ValidationTraceStep {
   attempt: number;
@@ -453,153 +452,68 @@ export async function generateAndVerifyGameLevel(
     };
   };
 
-  // Try API call via backend or client Gemini SDK
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+  // Request level from server-side Gemini API proxy route
+  try {
+    const res = await fetch('/api/gemini/generate-level', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId, difficultyTier, customTopic }),
+    });
 
-  if (!apiKey) {
-    console.log('[AI Level Generator] VITE_GEMINI_API_KEY not configured directly. Utilizing verified rule-based generator fallback.');
-    return generateRuleBasedFallback();
-  }
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.levelData) {
+        let testResult: { valid: boolean; reason: string; details?: any } = {
+          valid: false,
+          reason: 'Unknown gameId test validator',
+        };
 
-  const ai = new GoogleGenAI({ apiKey });
+        if (gameId === 'word-pair-recall') {
+          testResult = validateWordPairLevel(data.levelData);
+        } else if (gameId === 'dual-nback') {
+          testResult = validateNBackLevel(data.levelData);
+        } else if (gameId === 'stroop-executive') {
+          testResult = validateStroopLevel(data.levelData);
+        } else if (gameId === 'spatial-grid') {
+          testResult = validateSpatialGridLevel(data.levelData);
+        } else if (gameId === 'dailyroutine') {
+          testResult = validateDailyRoutineLevel(data.levelData);
+        } else {
+          testResult = { valid: true, reason: 'Generic puzzle format verified' };
+        }
 
-  while (attempts < maxRetries && !isVerified) {
-    attempts++;
-    const startTime = new Date().toLocaleTimeString();
+        traces.push({
+          attempt: 1,
+          timestamp: new Date().toLocaleTimeString(),
+          testName: `Automated Solver Verification Test (${gameId})`,
+          passed: testResult.valid,
+          message: testResult.reason,
+          details: testResult.details,
+        });
 
-    try {
-      const promptText = `You are a clinical neuropsychologist and cognitive game designer specializing in dementia and MCI (Mild Cognitive Impairment) care.
-Generate a JSON level configuration for gameId="${gameId}" at difficulty level ${difficultyTier}/10.
-${customTopic ? `Focus topic/theme: "${customTopic}".` : ''}
-
-REQUIRED JSON STRUCTURE:
-For gameId="word-pair-recall":
-{
-  "reminiscenceTopic": "string",
-  "targetTimeLimitSeconds": 120,
-  "pairs": [
-    {
-      "id": "p1",
-      "cue": "Cue word",
-      "target": "Target word associated",
-      "category": "Theme category",
-      "associationHint": "Mnemonic memory hint",
-      "distractorOptions": ["WrongChoice1", "WrongChoice2", "WrongChoice3"]
-    }
-  ]
-}
-
-For gameId="dual-nback":
-{
-  "nValue": ${Math.min(4, Math.max(1, Math.floor(difficultyTier / 2)))},
-  "speedMs": 2000,
-  "stimuliSequence": [
-    { "id": "s1", "gridPosition": 0, "letter": "A", "isPositionMatch": false, "isLetterMatch": false }
-  ],
-  "totalMatchesCount": 3
-}
-
-For gameId="stroop-executive":
-{
-  "timePerItemSeconds": 5,
-  "incongruenceRatio": 0.75,
-  "items": [
-    {
-      "id": "st1",
-      "wordText": "RED",
-      "textColorHex": "#2563eb",
-      "textColorName": "Blue",
-      "isIncongruent": true,
-      "options": ["Red", "Blue", "Green", "Yellow"],
-      "correctAnswer": "Blue"
-    }
-  ]
-}
-
-For gameId="spatial-grid":
-{
-  "gridSize": ${difficultyTier <= 3 ? 3 : difficultyTier <= 7 ? 4 : 5},
-  "sequence": [0, 4, 8, 2],
-  "flashDurationMs": 800,
-  "themeName": "Lotus Grid"
-}
-
-For gameId="dailyroutine":
-{
-  "routineTitle": "Routine Title",
-  "routineDescription": "Description",
-  "correctSequence": [
-    { "stepNumber": 1, "text": "Step description", "iconName": "material_icon", "tip": "Senior hint" }
-  ]
-}
-
-Output ONLY valid JSON. Ensure zero missing fields and 100% solvable puzzle parameters.`;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: promptText,
-        config: {
-          responseMimeType: 'application/json',
-          temperature: 0.3,
-        },
-      });
-
-      const responseText = response.text || '';
-      const parsedData = JSON.parse(responseText);
-
-      // Execute Test Verification Algorithm
-      let testResult: { valid: boolean; reason: string; details?: any } = {
-        valid: false,
-        reason: 'Unknown gameId test validator',
-      };
-
-      if (gameId === 'word-pair-recall') {
-        testResult = validateWordPairLevel(parsedData);
-      } else if (gameId === 'dual-nback') {
-        testResult = validateNBackLevel(parsedData);
-      } else if (gameId === 'stroop-executive') {
-        testResult = validateStroopLevel(parsedData);
-      } else if (gameId === 'spatial-grid') {
-        testResult = validateSpatialGridLevel(parsedData);
-      } else if (gameId === 'dailyroutine') {
-        testResult = validateDailyRoutineLevel(parsedData);
-      } else {
-        testResult = { valid: true, reason: 'Generic puzzle format verified' };
+        if (testResult.valid) {
+          isVerified = true;
+          verifiedLevelData = data.levelData;
+        }
       }
-
-      traces.push({
-        attempt: attempts,
-        timestamp: startTime,
-        testName: `Automated Solver Verification Test (${gameId})`,
-        passed: testResult.valid,
-        message: testResult.reason,
-        details: testResult.details,
-      });
-
-      if (testResult.valid) {
-        isVerified = true;
-        verifiedLevelData = parsedData;
-      } else {
-        console.warn(`[AI Level Generator] Attempt ${attempts} failed verification: ${testResult.reason}. Retrying...`);
-      }
-    } catch (err: any) {
-      traces.push({
-        attempt: attempts,
-        timestamp: startTime,
-        testName: 'JSON Synthesis & API Execution',
-        passed: false,
-        message: `Error generating content: ${err?.message || err}`,
-      });
     }
+  } catch (err: any) {
+    traces.push({
+      attempt: 1,
+      timestamp: new Date().toLocaleTimeString(),
+      testName: 'Server Gemini Level Generation Proxy',
+      passed: false,
+      message: `Network/server proxy error: ${err?.message || err}`,
+    });
   }
 
   if (!isVerified || !verifiedLevelData) {
     traces.push({
-      attempt: attempts + 1,
+      attempt: 2,
       timestamp: new Date().toLocaleTimeString(),
       testName: 'Self-Correction Fallback Recovery',
       passed: true,
-      message: 'Executed verified local rule-based level synthesis engine following retries.',
+      message: 'Executed verified local rule-based level synthesis engine.',
     });
     return generateRuleBasedFallback();
   }

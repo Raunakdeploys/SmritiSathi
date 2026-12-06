@@ -42,6 +42,12 @@ import { DesignSystemView } from './components/DesignSystemView';
 import { AndroidAppView } from './components/AndroidAppView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { BottomNavigationBar } from './components/BottomNavigationBar';
+import { LandingScreen } from './components/LandingScreen';
+import {
+  shouldBypassLandingScreen,
+  resolveInitialTab,
+  type SmritiTabId,
+} from './utils/landingConfig';
 
 // SmritiSaathi Core Cognitive & Reminiscence Games
 import { WayBackGame } from './components/games/WayBackGame';
@@ -61,8 +67,22 @@ export default function App() {
 
   const [loading, setLoading] = useState(false);
   const [loadingAuth, setLoadingAuth] = useState(true);
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [showLanding, setShowLanding] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? !shouldBypassLandingScreen(window.location.search) : true
+  );
+  const [currentTab, setCurrentTab] = useState<string>(() =>
+    typeof window !== 'undefined' ? resolveInitialTab(window.location.search) : 'dashboard'
+  );
   const [previousTab, setPreviousTab] = useState<string>('dashboard');
+
+  const handleEnterFromLanding = (initialTab?: SmritiTabId) => {
+    if (initialTab) {
+      setCurrentTab(initialTab);
+      setPreviousTab('dashboard');
+    }
+    setShowLanding(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
 
   const navigateToTab = (newTab: string) => {
     if (newTab !== currentTab) {
@@ -308,6 +328,10 @@ export default function App() {
   // Large text mode class
   const isLargeText = user?.preferences?.largeText || user?.preferences?.fontSize === 'extralarge';
   const fontSizeClass = isLargeText ? 'text-[20px] large-text-mode' : 'text-[17px]';
+
+  if (showLanding) {
+    return <LandingScreen onEnterApp={handleEnterFromLanding} />;
+  }
 
   if (loadingAuth) {
     return (

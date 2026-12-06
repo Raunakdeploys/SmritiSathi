@@ -33,3 +33,17 @@ interface Window {
     };
   };
 }
+
+declare namespace google {
+  namespace maps {
+    class Circle {
+      constructor(opts?: Record<string, any>);
+      setMap(map: any): void;
+    }
+    class Polyline {
+      constructor(opts?: Record<string, any>);
+      setMap(map: any): void;
+    }
+  }
+}
+

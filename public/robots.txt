@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://smritisathi.in/sitemap.xml
+Sitemap: https://smritisathi.app/sitemap.xml
